@@ -628,10 +628,22 @@ const getChallenge = async (
   return { challenge: challengeUrl, verify, type };
 };
 
-function ChallengeFileFactory(
-  { challengeSettings }: { challengeSettings: unknown },
-): ChallengeFileInput {
-  return { getChallenge: (args) => getChallenge({ ...args, challengeSettings }), optionInputs, type, description };
+function ChallengeFileFactory(factoryArgs: unknown): ChallengeFileInput {
+  const factorySettings =
+    isRecord(factoryArgs) && "challengeSettings" in factoryArgs
+      ? factoryArgs.challengeSettings
+      : factoryArgs;
+  return {
+    // Older callers can still supply the active entry to the hook.
+    getChallenge: (args: GetChallengeArgs & { challengeSettings?: unknown }) =>
+      getChallenge({
+        ...args,
+        challengeSettings: args.challengeSettings ?? factorySettings,
+      }),
+    optionInputs,
+    type,
+    description,
+  };
 }
 
 export {

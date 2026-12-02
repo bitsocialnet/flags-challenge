@@ -459,9 +459,32 @@ describe("5chan flag selection parsing", () => {
   });
 });
 
+it("honors required flags when an older caller supplies the settings to the hook", async () => {
+  const challengeSettings = settings({
+    requireFlag: true,
+    allowedFlags: "pol",
+  });
+  const challengeFile = ChallengeFileFactory(settings());
+  const args = {
+    challengeSettings,
+    challengeRequestMessage: createChallengeAnswerRequest(
+      "bitsocial-flags:5chan:flag:pol:AC",
+    ),
+    challengeIndex: 0,
+    community,
+  };
+
+  await expect(challengeFile.getChallenge(args)).resolves.toEqual({
+    success: false,
+    error: "Flag verification failed. A flag is required on this board.",
+  });
+});
+
 describe("Bitsocial flags challenge package", () => {
   it("exposes URL challenge metadata and option inputs", () => {
-    const challengeFile = ChallengeFileFactory({ challengeSettings: {} as CommunityChallengeSetting });
+    const challengeFile = ChallengeFileFactory({
+      challengeSettings: {} as CommunityChallengeSetting,
+    });
     const options = challengeFile.optionInputs?.map((input) => input.option);
 
     expect(challengeFile.type).toBe("url/iframe");
