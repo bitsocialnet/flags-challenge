@@ -430,7 +430,7 @@ const parseVerifyResponse = (data: unknown): VerifyResponse => {
 };
 
 const getChallenge = async (
-  args: GetChallengeArgs,
+  args: GetChallengeArgs & { challengeSettings: unknown },
 ): Promise<ChallengeInput | ChallengeResultInput> => {
   const { challengeRequestMessage, challengeSettings } = args;
   // pkc-js 0.0.152+ passes this challenge's own pre-answer; older nodes do not.
@@ -629,9 +629,9 @@ const getChallenge = async (
 };
 
 function ChallengeFileFactory(
-  _communityChallengeSettings: GetChallengeArgs["challengeSettings"],
+  { challengeSettings }: { challengeSettings: unknown },
 ): ChallengeFileInput {
-  return { getChallenge, optionInputs, type, description };
+  return { getChallenge: (args) => getChallenge({ ...args, challengeSettings }), optionInputs, type, description };
 }
 
 export {
