@@ -430,7 +430,7 @@ const parseVerifyResponse = (data: unknown): VerifyResponse => {
 };
 
 const getChallenge = async (
-  args: GetChallengeArgs,
+  args: GetChallengeArgs & { challengeSettings: unknown },
 ): Promise<ChallengeInput | ChallengeResultInput> => {
   const { challengeRequestMessage, challengeSettings } = args;
   // pkc-js 0.0.152+ passes this challenge's own pre-answer; older nodes do not.
@@ -628,10 +628,22 @@ const getChallenge = async (
   return { challenge: challengeUrl, verify, type };
 };
 
-function ChallengeFileFactory(
-  _communityChallengeSettings: GetChallengeArgs["challengeSettings"],
-): ChallengeFileInput {
-  return { getChallenge, optionInputs, type, description };
+function ChallengeFileFactory(factoryArgs: unknown): ChallengeFileInput {
+  const factorySettings =
+    isRecord(factoryArgs) && "challengeSettings" in factoryArgs
+      ? factoryArgs.challengeSettings
+      : factoryArgs;
+  return {
+    // Older callers can still supply the active entry to the hook.
+    getChallenge: (args: GetChallengeArgs & { challengeSettings?: unknown }) =>
+      getChallenge({
+        ...args,
+        challengeSettings: args.challengeSettings ?? factorySettings,
+      }),
+    optionInputs,
+    type,
+    description,
+  };
 }
 
 export {

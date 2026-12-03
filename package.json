@@ -1,6 +1,6 @@
 {
   "name": "@bitsocial/flags-challenge",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Verified flag issuer challenge for Bitsocial communities",
   "keywords": [
     "bitsocial",
@@ -58,7 +58,7 @@
     "zod": "4.3.5"
   },
   "devDependencies": {
-    "@pkcprotocol/pkc-js": "0.0.163",
+    "@pkcprotocol/pkc-js": "0.0.171",
     "@release-it/conventional-changelog": "10.0.1",
     "@types/node": "24.10.1",
     "@vitest/coverage-v8": "4.1.12",
