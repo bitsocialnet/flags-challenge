@@ -57,6 +57,7 @@ export const optionInputs = [
   {
     option: "allowedFlags",
     label: "Allowed flags",
+    required: true,
     default: "country,pol,pony",
     description: "Comma-separated flag families accepted by this board.",
     placeholder: "country,pol,pony",
@@ -64,6 +65,7 @@ export const optionInputs = [
   {
     option: "requireFlag",
     label: "Require flag",
+    required: true,
     default: "false",
     description: "Reject posts and replies that do not request a flag.",
     placeholder: "false",
@@ -97,6 +99,14 @@ const allowedFlagValues = ["country", "pol", "pony"] as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isHttpUrl = (value: string) => {
+  try {
+    return ["http:", "https:"].includes(new URL(value).protocol);
+  } catch {
+    return false;
+  }
+};
 
 const getOptionDefault = (option: OptionName) => optionDefaults[option];
 
@@ -138,7 +148,9 @@ const OptionsSchema: z.ZodType<ParsedOptions> = z.preprocess(
     .object({
       serviceUrl: z.preprocess(
         (value) => resolveOptionString(value, "serviceUrl"),
-        z.string().url(),
+        z
+          .string()
+          .refine(isHttpUrl, "serviceUrl must be an http: or https: URL"),
       ),
       issuer: z.preprocess(
         (value) => resolveOptionString(value, "issuer"),
@@ -185,4 +197,46 @@ export const parseOptions = (challengeSettings: unknown): ParsedOptions => {
     throw new Error(`Invalid challenge options: ${message}`);
   }
   return parsed.data;
+};
+
+// Clients read these two from `community.challenges[i].publicOptions` to
+// build the flag selector and to know whether a flag is mandatory. pkc-js
+// publishes an option only when it is both set in `options` and named in
+// `publicOptions`, so each must be explicit: a client cannot tell a default
+// from an option the owner never published.
+export const REQUIRED_PUBLIC_OPTIONS = ["allowedFlags", "requireFlag"] as const;
+
+export const validateChallengeSettings = (challengeSettings: unknown): void => {
+  parseOptions(challengeSettings);
+
+  const settings = isRecord(challengeSettings) ? challengeSettings : {};
+  const options = isRecord(settings.options) ? settings.options : {};
+  const publicOptions = Array.isArray(settings.publicOptions)
+    ? settings.publicOptions
+    : [];
+
+  const allowedFlags = options.allowedFlags;
+  if (typeof allowedFlags !== "string" || !allowedFlags.trim()) {
+    throw new Error(
+      'Invalid challenge options: allowedFlags must be set, for example "country,pol"',
+    );
+  }
+
+  // The raw value is what clients read, so it has to be unambiguous.
+  if (options.requireFlag !== "true" && options.requireFlag !== "false") {
+    throw new Error(
+      'Invalid challenge options: requireFlag must be set to "true" or "false"',
+    );
+  }
+
+  const unpublished = REQUIRED_PUBLIC_OPTIONS.filter(
+    (option) => !publicOptions.includes(option),
+  );
+  if (unpublished.length > 0) {
+    throw new Error(
+      `Invalid challenge settings: publicOptions must include ${unpublished.join(
+        " and ",
+      )}, so clients can read which flags this board accepts and whether one is required`,
+    );
+  }
 };
