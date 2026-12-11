@@ -139,7 +139,7 @@ challengeRequest: {
 }
 ```
 
-The challenge reads the flag from, in order: its own pre-answer (`challengeAnswer`, passed by pkc-js), any other prefixed pre-answer in `challengeAnswers`, then the comment's `flag`, `flair` and `flairs`. Pre-answers without the prefix are ignored. Legacy array-shaped `challengeAnswers` are still parsed for compatibility with older request data; the host must run pkc-js 0.0.171 or later.
+The challenge reads the flag from, in order: its own pre-answer (`challengeAnswer`, passed by pkc-js), any other prefixed pre-answer in `challengeAnswers`, then the comment's `flag`, `flair` and `flairs`. Pre-answers without the prefix are ignored. Clients must send an index-keyed record. For example, pkc-js 0.0.172 rejects positional arrays during request validation, before this challenge runs. The parser can still read an array passed directly to it as legacy data.
 
 Flairs that are not flag requests, such as a topic flair `{ text: "flash:game" }`, are ignored. A flair counts as a flag request when its text uses the syntax above (`flag:...` or a flag family prefix such as `pol:`) or its `type` or `kind` names a flag family (`country`, `pol`, `pony` or an alias such as `memeflag` or `mlp`). A comment carries one flag: every flag request on it is checked, and a comment that requests two different flags is rejected.
 
