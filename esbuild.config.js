@@ -11,7 +11,6 @@ await esbuild.build({
   external: [
     "@noble/ed25519",
     "@pkcprotocol/pkc-js",
-    "@pkcprotocol/pkc-logger",
     "cborg",
     "uint8arrays",
     "zod",

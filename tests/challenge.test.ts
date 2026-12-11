@@ -1,4 +1,7 @@
-import type { CommunityChallengeSetting } from "@pkcprotocol/pkc-js/dist/node/community/types.js";
+import type {
+  CommunityChallengeSetting,
+  GetChallengeArgs,
+} from "@pkcprotocol/pkc-js/dist/node/community/types.js";
 import type { DecryptedChallengeRequestMessageTypeWithCommunityAuthor } from "@pkcprotocol/pkc-js/dist/node/pubsub-messages/types.js";
 import type { LocalCommunity } from "@pkcprotocol/pkc-js/dist/node/runtime/node/community/local-community.js";
 import * as cborg from "cborg";
@@ -10,7 +13,7 @@ import ChallengeFileFactory, {
 } from "../src/index.js";
 import { createCountryAutoFlag, normalizeVerifiedFlag } from "../src/flags.js";
 import { getPublicKeyFromPrivateKey } from "../src/pkc-js-signer.js";
-import { parseOptions } from "../src/schema.js";
+import { optionInputs, parseOptions } from "../src/schema.js";
 
 type MockResponseOptions = {
   ok?: boolean;
@@ -57,10 +60,45 @@ const getLazyChallengeParts = (challengeUrl: string) => {
   };
 };
 
-const settings = (options: Record<string, unknown> = {}) =>
+const settings = (
+  options: Record<string, unknown> = {},
+  publicOptions?: string[],
+) =>
   ({
     options,
+    ...(publicOptions ? { publicOptions } : {}),
   }) as CommunityChallengeSetting;
+
+type Logger = GetChallengeArgs["log"];
+
+const createLog = () =>
+  Object.assign(vi.fn(), {
+    error: vi.fn(),
+    trace: vi.fn(),
+  }) as unknown as Logger & {
+    mock: { calls: unknown[][] };
+    error: { mock: { calls: unknown[][] } };
+    trace: { mock: { calls: unknown[][] } };
+  };
+
+const validSettings = (
+  options: Record<string, unknown> = {},
+  publicOptions: string[] = ["allowedFlags", "requireFlag"],
+) =>
+  settings(
+    { allowedFlags: "country,pol", requireFlag: "false", ...options },
+    publicOptions,
+  );
+
+const validate = (challengeSettings: CommunityChallengeSetting) =>
+  ChallengeFileFactory({
+    challengeSettings,
+    log: createLog(),
+  }).validateChallengeSettings?.({
+    community: {} as never,
+    challengeIndex: 0,
+    log: createLog(),
+  });
 
 const createCommentRequest = (flair?: unknown) =>
   ({
@@ -126,13 +164,18 @@ const runChallenge = (
   optionOverrides: Record<string, unknown> = {},
   runtimeCommunity: unknown = community,
   challengeAnswer?: string,
+  log: Logger = createLog(),
 ) => {
   const challengeSettings = settings(optionOverrides);
-  const challengeFile = ChallengeFileFactory({ challengeSettings });
+  const challengeFile = ChallengeFileFactory({
+    challengeSettings,
+    log: createLog(),
+  });
   return challengeFile.getChallenge({
     challengeRequestMessage: request,
     challengeIndex: 0,
-    community: runtimeCommunity,
+    community: runtimeCommunity as LocalCommunity,
+    log,
     ...(challengeAnswer !== undefined ? { challengeAnswer } : {}),
   });
 };
@@ -459,24 +502,147 @@ describe("5chan flag selection parsing", () => {
   });
 });
 
-it("honors required flags when an older caller supplies the settings to the hook", async () => {
-  const challengeSettings = settings({
-    requireFlag: true,
-    allowedFlags: "pol",
+describe("validateChallengeSettings", () => {
+  it("accepts settings that set and publish allowedFlags and requireFlag", () => {
+    expect(() => validate(validSettings())).not.toThrow();
+    expect(() =>
+      validate(
+        validSettings(
+          { requireFlag: "true", serviceUrl: "http://localhost:3" },
+          ["requireFlag", "allowedFlags", "serviceUrl"],
+        ),
+      ),
+    ).not.toThrow();
   });
-  const challengeFile = ChallengeFileFactory(settings());
-  const args = {
-    challengeSettings,
-    challengeRequestMessage: createChallengeAnswerRequest(
-      "bitsocial-flags:5chan:flag:pol:AC",
-    ),
-    challengeIndex: 0,
-    community,
-  };
 
-  await expect(challengeFile.getChallenge(args)).resolves.toEqual({
-    success: false,
-    error: "Flag verification failed. A flag is required on this board.",
+  it("marks allowedFlags and requireFlag as the only required options", () => {
+    expect(
+      optionInputs
+        .filter((input) => "required" in input && input.required)
+        .map((input) => input.option),
+    ).toEqual(["allowedFlags", "requireFlag"]);
+  });
+
+  it.each([
+    ["neither is published", undefined, /allowedFlags and requireFlag/],
+    ["publicOptions is empty", [], /allowedFlags and requireFlag/],
+    ["allowedFlags is not published", ["requireFlag"], /include allowedFlags,/],
+    ["requireFlag is not published", ["allowedFlags"], /include requireFlag,/],
+  ])("rejects settings where %s", (_name, publicOptions, message) => {
+    expect(() =>
+      validate(
+        settings(
+          { allowedFlags: "country", requireFlag: "true" },
+          publicOptions,
+        ),
+      ),
+    ).toThrow(message);
+  });
+
+  it.each([
+    ["unset", {}],
+    ["empty", { allowedFlags: "" }],
+    ["blank", { allowedFlags: "  " }],
+  ])("rejects an %s allowedFlags", (_name, options) => {
+    expect(() =>
+      validate(
+        settings({ requireFlag: "false", ...options }, [
+          "allowedFlags",
+          "requireFlag",
+        ]),
+      ),
+    ).toThrow(/allowedFlags must be set/);
+  });
+
+  it.each([
+    ["only separators", " , ,, "],
+    ["an unknown family", "country,memes"],
+  ])("rejects allowedFlags with %s", (_name, allowedFlags) => {
+    expect(() => validate(validSettings({ allowedFlags }))).toThrow(
+      /Invalid challenge options/,
+    );
+  });
+
+  it.each([
+    ["unset", undefined],
+    ["empty", ""],
+    ["a loose boolean", "yes"],
+    ["not a boolean", "maybe"],
+  ])("rejects a requireFlag that is %s", (_name, requireFlag) => {
+    const { requireFlag: _omitted, ...withoutRequireFlag } =
+      validSettings().options ?? {};
+    expect(() =>
+      validate(
+        settings(
+          requireFlag === undefined
+            ? withoutRequireFlag
+            : { ...withoutRequireFlag, requireFlag },
+          ["allowedFlags", "requireFlag"],
+        ),
+      ),
+    ).toThrow(
+      /requireFlag must be set to "true" or "false"|Invalid challenge options/,
+    );
+  });
+
+  it.each([
+    ["not a URL", "flags.5chan.app"],
+    ["not http or https", "ftp://flags.5chan.app/api/v1"],
+  ])("rejects a serviceUrl that is %s", (_name, serviceUrl) => {
+    expect(() => validate(validSettings({ serviceUrl }))).toThrow(
+      /serviceUrl must be an http: or https: URL/,
+    );
+  });
+
+  it.each([
+    ["emitFlair", "sometimes"],
+    ["namespace", "5 chan"],
+    ["profile", "4chan"],
+  ])("rejects an invalid %s", (option, value) => {
+    expect(() => validate(validSettings({ [option]: value }))).toThrow(
+      /Invalid challenge options/,
+    );
+  });
+
+  it("does not contact the issuer service", () => {
+    const fetchMock = stubFetch();
+    validate(validSettings());
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("logging", () => {
+  it("writes getChallenge lines to the log pkc-js passes", async () => {
+    const log = createLog();
+    await runChallenge(
+      createCommentRequest(),
+      { requireFlag: true },
+      community,
+      undefined,
+      log,
+    );
+
+    expect(log.mock.calls[0]?.[0]).toMatch(/^getChallenge community=/);
+    expect(log.error.mock.calls[0]?.[0]).toMatch(/No requested flag found/);
+  });
+
+  it("writes issuer request traces to the log pkc-js passes", async () => {
+    stubFetch(createResponse({ success: false, error: "nope" }));
+    const log = createLog();
+    const result = await runChallenge(
+      createCommentRequest("flag:country:auto"),
+      {},
+      community,
+      undefined,
+      log,
+    );
+    if (!("verify" in result)) throw new Error("expected an iframe challenge");
+    await result.verify("");
+
+    expect(log.trace.mock.calls.map((call) => call[0])).toEqual([
+      "POST %s request body (CBOR, %d bytes)",
+      "POST %s response status=%d body=%o",
+    ]);
   });
 });
 
@@ -484,6 +650,7 @@ describe("Bitsocial flags challenge package", () => {
   it("exposes URL challenge metadata and option inputs", () => {
     const challengeFile = ChallengeFileFactory({
       challengeSettings: {} as CommunityChallengeSetting,
+      log: createLog(),
     });
     const options = challengeFile.optionInputs?.map((input) => input.option);
 

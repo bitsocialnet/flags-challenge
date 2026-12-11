@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { format } from "node:util";
 import * as cborg from "cborg";
-import Logger from "@pkcprotocol/pkc-logger";
 import type {
+  ChallengeFileFactoryArgs,
   ChallengeFileInput,
   ChallengeInput,
   ChallengeResultInput,
+  CommunityChallengeSetting,
   GetChallengeArgs,
 } from "@pkcprotocol/pkc-js/dist/node/community/types.js";
 import { fromString as uint8ArrayFromString } from "uint8arrays/from-string";
@@ -24,11 +25,11 @@ import {
   DEFAULT_ERROR,
   optionInputs,
   parseOptions,
+  validateChallengeSettings,
   type ParsedOptions,
 } from "./schema.js";
 import { signBufferEd25519 } from "./pkc-js-signer.js";
 
-const log = Logger("bitsocial:community:challenge:flags");
 const LOGGER_NAMESPACE = "bitsocial:community:challenge:flags";
 const FLAG_CHALLENGE_ANSWER_PREFIX = "bitsocial-flags:5chan:";
 const LEGACY_RUNTIME_COMMUNITY_KEY = String.fromCharCode(
@@ -43,6 +44,9 @@ const LEGACY_RUNTIME_COMMUNITY_KEY = String.fromCharCode(
   105,
   116,
 );
+
+// The logger pkc-js passes to the factory and to every hook call.
+type Logger = GetChallengeArgs["log"];
 
 const type: ChallengeInput["type"] = "url/iframe";
 const description = "Add verified flag assertions to Bitsocial comments.";
@@ -102,15 +106,16 @@ const writeConsoleLog = (
   console[level](`${LOGGER_NAMESPACE} ${format(formatter, ...args)}`);
 };
 
-const logInfo = (formatter: string, ...args: unknown[]) => {
-  log(formatter, ...args);
-  writeConsoleLog("info", formatter, ...args);
-};
-
-const logError = (formatter: string, ...args: unknown[]) => {
-  log.error(formatter, ...args);
-  writeConsoleLog("error", formatter, ...args);
-};
+const createLogWriters = (log: Logger) => ({
+  logInfo: (formatter: string, ...args: unknown[]) => {
+    log(formatter, ...args);
+    writeConsoleLog("info", formatter, ...args);
+  },
+  logError: (formatter: string, ...args: unknown[]) => {
+    log.error(formatter, ...args);
+    writeConsoleLog("error", formatter, ...args);
+  },
+});
 
 const trimTrailingSlash = (value: string) => value.replace(/\/+$/, "");
 
@@ -285,7 +290,11 @@ const createRequestSignature = async (
   };
 };
 
-const postCbor = async (url: string, body: unknown): Promise<unknown> => {
+const postCbor = async (
+  log: Logger,
+  url: string,
+  body: unknown,
+): Promise<unknown> => {
   const encoded = cborg.encode(body);
   log.trace("POST %s request body (CBOR, %d bytes)", url, encoded.length);
 
@@ -430,11 +439,11 @@ const parseVerifyResponse = (data: unknown): VerifyResponse => {
 };
 
 const getChallenge = async (
-  args: GetChallengeArgs & { challengeSettings: unknown },
+  args: GetChallengeArgs,
+  challengeSettings: CommunityChallengeSetting,
 ): Promise<ChallengeInput | ChallengeResultInput> => {
-  const { challengeRequestMessage, challengeSettings } = args;
-  // pkc-js 0.0.152+ passes this challenge's own pre-answer; older nodes do not.
-  const challengeAnswer = args.challengeAnswer;
+  const { challengeRequestMessage, challengeAnswer, log } = args;
+  const { logInfo, logError } = createLogWriters(log);
   const options = parseOptions(challengeSettings);
   const runtimeCommunity = getRuntimeCommunity(args);
   const communityLabel = getCommunityLabel(runtimeCommunity);
@@ -569,6 +578,7 @@ const getChallenge = async (
     try {
       verifyResponse = parseVerifyResponse(
         await postCbor(
+          log,
           `${trimTrailingSlash(options.serviceUrl)}/challenge/verify`,
           {
             ...verifyPropsToSign,
@@ -628,18 +638,15 @@ const getChallenge = async (
   return { challenge: challengeUrl, verify, type };
 };
 
-function ChallengeFileFactory(factoryArgs: unknown): ChallengeFileInput {
-  const factorySettings =
-    isRecord(factoryArgs) && "challengeSettings" in factoryArgs
-      ? factoryArgs.challengeSettings
-      : factoryArgs;
+function ChallengeFileFactory({
+  challengeSettings,
+}: ChallengeFileFactoryArgs): ChallengeFileInput {
   return {
-    // Older callers can still supply the active entry to the hook.
-    getChallenge: (args: GetChallengeArgs & { challengeSettings?: unknown }) =>
-      getChallenge({
-        ...args,
-        challengeSettings: args.challengeSettings ?? factorySettings,
-      }),
+    // Hooks do not receive the settings, so they are bound here.
+    getChallenge: (args: GetChallengeArgs) =>
+      getChallenge(args, challengeSettings),
+    validateChallengeSettings: () =>
+      validateChallengeSettings(challengeSettings),
     optionInputs,
     type,
     description,
