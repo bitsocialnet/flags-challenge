@@ -130,20 +130,16 @@ Supported 5chan request strings:
 - `flag:pol:AC`
 - `flag:pony:AJ`
 
-A client can also pre-answer this challenge with a request string prefixed by `bitsocial-flags:5chan:`. On pkc-js 0.0.152 and later, `challengeAnswers` is a record keyed by the challenge's index in `community.challenges`; on 0.0.151 and older it is a positional array, and the challenge finds the answer in any slot:
+A client can also pre-answer this challenge with a request string prefixed by `bitsocial-flags:5chan:`. On supported pkc-js versions, `challengeAnswers` is a record keyed by the challenge's index in `community.challenges`:
 
 ```js
-// pkc-js 0.0.152+, with this challenge at index 1
+// With this challenge at index 1
 challengeRequest: {
   challengeAnswers: { 1: "bitsocial-flags:5chan:flag:country:auto" },
 }
-// pkc-js 0.0.151 and older
-challengeRequest: {
-  challengeAnswers: ["bitsocial-flags:5chan:flag:country:auto"],
-}
 ```
 
-The challenge works on both node versions. It reads the flag from, in order: its own pre-answer (`challengeAnswer`, passed by pkc-js 0.0.152+), any other prefixed pre-answer in `challengeAnswers` (array or record), then the comment's `flag`, `flair` and `flairs`. Pre-answers without the prefix are ignored.
+The challenge reads the flag from, in order: its own pre-answer (`challengeAnswer`, passed by pkc-js), any other prefixed pre-answer in `challengeAnswers`, then the comment's `flag`, `flair` and `flairs`. Pre-answers without the prefix are ignored. Legacy array-shaped `challengeAnswers` are still parsed for compatibility with older request data; the host must run pkc-js 0.0.171 or later.
 
 Flairs that are not flag requests, such as a topic flair `{ text: "flash:game" }`, are ignored. A flair counts as a flag request when its text uses the syntax above (`flag:...` or a flag family prefix such as `pol:`) or its `type` or `kind` names a flag family (`country`, `pol`, `pony` or an alias such as `memeflag` or `mlp`). A comment carries one flag: every flag request on it is checked, and a comment that requests two different flags is rejected.
 
